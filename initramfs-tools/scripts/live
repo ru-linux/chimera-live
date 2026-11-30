@@ -6,6 +6,12 @@ live_media_device() {
     blkid -L "$1" 2>/dev/null
 }
 
+# Override the local/NFS defaults sourced by initramfs-tools before this
+# backend. Only Live extension hooks may run around our mountroot operation.
+mount_top() { run_scripts /scripts/live-top; }
+mount_premount() { run_scripts /scripts/live-premount; }
+mount_bottom() { run_scripts /scripts/live-bottom; }
+
 mountroot() {
     label=RU_LINUX_LIVE
     set -f
