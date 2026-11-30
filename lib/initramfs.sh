@@ -54,8 +54,11 @@ unpack_initramfs() {
     offset=0
     early_number=1
     while [ "$offset" -lt "$archive_size" ]; do
-        magic=$(dd if="$source_archive" bs=1 skip="$offset" count=6 2>/dev/null)
-        case "$magic" in 070701|070702) ;; *) break ;; esac
+        magic=$(od -A n -t x1 -N 6 -j "$offset" "$source_archive")
+        # Hex words are text: never put compressed bytes/NULs in shell vars.
+        # shellcheck disable=SC2086 # split only od-generated hexadecimal words
+        set -- $magic
+        case "$*" in '30 37 30 37 30 31'|'30 37 30 37 30 32') ;; *) break ;; esac
         archive_start=$offset
         while :; do
             header=$(dd if="$source_archive" bs=1 skip="$offset" count=110 2>/dev/null)
@@ -76,8 +79,8 @@ unpack_initramfs() {
         done
         # Skip optional zero alignment between archives.
         while [ "$offset" -lt "$archive_size" ]; do
-            word=$(dd if="$source_archive" bs=4 skip="$((offset / 4))" count=1 2>/dev/null)
-            [ -z "$word" ] || break
+            word=$(od -A n -t x1 -N 4 -j "$offset" "$source_archive")
+            case "$word" in *[!0[:space:]]*) break ;; esac
             offset=$((offset + 4))
         done
         if [ "$early_number" -eq 1 ]; then
