@@ -87,6 +87,14 @@ build_rootfs() {
     ln -s usr/lib "$ROOT_DIR/lib"
     ln -s usr/lib "$ROOT_DIR/lib64"
     chmod 1777 "$ROOT_DIR/tmp" "$ROOT_DIR/var/tmp"
+    # A Live root needs its own locked bootstrap account database, never the
+    # host's passwd/shadow. Packages may add their daemon accounts afterwards.
+    printf 'root:x:0:0:root:/root:/bin/sh\n' > "$ROOT_DIR/etc/passwd"
+    printf 'root:x:0:\n' > "$ROOT_DIR/etc/group"
+    printf 'root:!:0:0:99999:7:::\n' > "$ROOT_DIR/etc/shadow"
+    chmod 600 "$ROOT_DIR/etc/shadow"
+    mkdir -p "$ROOT_DIR/root"
+    chmod 700 "$ROOT_DIR/root"
     run_apk --initdb add chimerautils dash
     mount_root
     # Word splitting is intentional for the validated package names only.
