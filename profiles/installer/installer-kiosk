@@ -1,0 +1,8 @@
+# Stage 6: one native Wayland window, no display manager or full desktop.
+type = process
+command = /usr/libexec/ru-linux-installer
+depends-on: login.target
+depends-on: turnstiled
+depends-on: seatd
+options = runs-on-console
+restart = false

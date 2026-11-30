@@ -1,0 +1,6 @@
+# Stage 6 scaffold; requires these packages to exist in ru-linux/recipes.
+cachyos-calamares
+cage
+mesa-dri
+turnstile
+seatd
