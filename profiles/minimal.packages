@@ -1,0 +1,17 @@
+# Console MVP. Runtime components remain installed, including chimerautils.
+linux
+dinit
+dinit-chimera
+chimerautils
+dash
+apk-tools
+util-linux
+shadow
+kmod
+udev
+dhcpcd
+iwd
+ru-linux-base-settings
+# Required to generate the Live ramdisk.
+initramfs-tools
+zstd

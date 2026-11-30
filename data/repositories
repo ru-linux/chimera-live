@@ -1,0 +1,4 @@
+# ru-linux/settings contract: APKv3, Packages.adb, APK_ARCH=x86_64.
+set -default ru_linux_mirror=https://repo.ru-linux.ru
+set -default ru_linux_branch=x86-64-v3
+v3 ${ru_linux_mirror}/${ru_linux_branch} base core desktop

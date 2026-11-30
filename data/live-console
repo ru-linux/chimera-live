@@ -1,0 +1,5 @@
+# Public Live console, util-linux agetty + shadow login, no remote login.
+type = process
+command = /usr/bin/agetty --noclear tty1 linux
+depends-on: login.target
+restart = true
