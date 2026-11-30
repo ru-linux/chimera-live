@@ -1,227 +1,204 @@
-# chimera-live
+# ru-linux Live ISO
 
-This repository contains tooling to manage creation of Chimera images.
-They are mainly intended for handling of distro releases, but can be
-used by advanced users to create their own images. They are also useful
-for creating images for specific devices that are supported but not
-shipped with pre-generated releases.
+Генератор локального Live-ISO для **x86_64**, пакеты которого собраны под
+**x86-64-v3**. Стек: Linux, dinit, dash, chimerautils, apk-tools **3.x**,
+ru-linux-base-settings и **ru-linux/Limine 8.x+**. По умолчанию — гибридный
+BIOS + UEFI ISO, пригодный для оптического носителя и записи на USB как образа.
+Другие архитектуры, загрузчики, netboot, persistence и Live-десктопы не поддерживаются.
 
-The following low level scripts are provided:
+**Статус:** проверены контракты, dry-run и сборка синтетического ISO. Это не
+утверждение о готовности Этапа 3: загрузка полноценной ОС в VM ещё требуется.
+Профиль `installer` — каркас Этапа 6, не готовый графический установщик.
+Подробный аудит и ограничения: [docs/REVISION_REPORT.md](docs/REVISION_REPORT.md).
 
-* `mklive.sh` - the live ISO image creator for BIOS, EFI and POWER/PowerPC systems
-* `mkrootfs.sh` - root filesystem tarball creator
-* `mkpart.sh` - device partitioning tool
-* `unrootfs.sh` - rootfs tarball extractor
-* `mkimage.sh` - device image creator
+## Требования
 
-Low level scripts are mostly not intended for direct usage (except for device
-images), and anyone using them is expected to be familiar with the details.
+Для настоящей сборки нужен выделенный доверенный **Linux x86_64 build host**
+с root-доступом и возможностью chroot/mount. Скрипты не скачивают и не запускают
+загрузчик с GitHub: бинарники заранее собираются из `ru-linux/Limine` через
+`ru-linux/builder`. Версию/происхождение бинарников обеспечивает сборочный pipeline.
 
-The following high level scripts are available:
+На хосте:
 
-* `mklive-image.sh` - wrapper around `mklive.sh` to create standardized images
-* `mkrootfs-platform.sh` - wrapper around `mkrootfs.sh` to create standardized
-  rootfs tarballs
+* `/bin/sh` → dash и POSIX/FreeBSD userland (chimerautils);
+* `ru-linux/apk-tools` 3.x, поддерживающий `Packages.adb`, `mkpkg`, `mkndx`;
+* `xorriso`, `mksquashfs` из squashfs-tools с zstd, `zstd`, BSD `cpio` с newc;
+* `mount`, `umount`, `chroot`, `dd`, `od`, `cut`, `wc`, `getconf`, `mktemp` и обычные
+  файловые утилиты; для необязательного архива rootfs — `tar`;
+* публичные ключи **ru-linux**, передаваемые через `-k DIR` (файлы `*.pub`);
+* артефакты Limine: `BOOTX64.EFI`, `limine-uefi-cd.bin`, `limine-bios.sys`,
+  `limine-bios-cd.bin`, а также **соответствующая им** хостовая утилита `limine`.
 
-More tools may be added over time.
+**Расхождение с текущим recipes:** `base/Limine` в изученной ветке
+`arena/573830ca-recipes` отключает BIOS. Для гибридного ISO включите в рецепте
+`--enable-bios --enable-bios-cd` и поставьте оба BIOS-файла плюс BIOS-capable
+утилиту `limine`. Генератор намеренно откажет при их отсутствии. `-u` явно
+выбирает UEFI-only, а не скрывает отсутствие BIOS-поддержки.
 
-## Bootstrapping the system with apk
+Профиль перечисляет **обязательства пакетного слоя**, а не создаёт отсутствующие
+пакеты. В изученной ветке recipes ещё нет полного набора: в частности,
+`ru-linux-base-settings`, initramfs-tools и сетевых пакетов. Для реального ISO
+их нужно упаковать вместе с зависимостями. Пакеты должны предоставлять:
 
-In order to bootstrap the system into a directory (e.g. a partitioned and
-mounted root file system), you can use just plain `apk`. The tooling here
-is generally written around similar methods.
+* merged `/usr`: `/bin`, `/sbin`, `/usr/sbin` ведут в `/usr/bin`;
+* `/usr/bin/init` из dinit-chimera, `dinit`, `dash`/`sh`, `chpasswd`, `agetty`;
+* службы `dhcpcd`, `iwd`, `zram-setup` и базовую boot/system цепочку dinit;
+* `/usr/bin/mkinitramfs` с `-c zstd -l 3` и POSIX/BSD-совместимыми hooks;
+* `/usr/lib/modules/VERSION/{vmlinuz,config,...}` (раскладка recipes/linux)
+  либо `/boot/vmlinuz-ru-linux` и соответствующее дерево модулей/config;
+* `CONFIG_BLK_DEV_INITRD=y`, `CONFIG_RD_ZSTD=y`, `CONFIG_SQUASHFS_ZSTD=y`,
+  `CONFIG_BLK_DEV_LOOP`, `CONFIG_SQUASHFS`, `CONFIG_OVERLAY_FS`,
+  `CONFIG_ISO9660_FS` = `y` или `m`, драйверы USB/NVMe/оптических устройств.
 
-You can get prebuilt `apk` [here](https://repo.chimera-linux.org/apk).
+## Сборка minimal
 
-First, bootstrap your root with a package that is safe to install without
-pseudo-filesystems mounted in the target. That means `chimerautils`,
-as every base metapackage installs stuff that needs scripts.
+```sh
+# Из плоского репозитория builder: /srv/packages/Packages.adb + *.apk.
+sudo ./mklive.sh -P minimal \
+    -r /srv/packages -k /srv/ru-linux-keys \
+    -L /usr/share/limine -l /usr/bin/limine \
+    -j 8 -o ru-linux-minimal.iso build-minimal
 
-It is important to use `--initdb`, and it is also very important to have
-**at least apk-tools 3aa99faa83d08e45eff8a5cc95c4df16fb5bd257**, as older
-versions will mess up permissions on the initial files.
+# С удалённого зеркала: три компонента из контракта settings.
+sudo ./mklive.sh -P minimal -k /srv/ru-linux-keys build-mirror
 
-```
-# apk add --root /my/root --keys-dir /my/cports/etc/keys --repository /my/cports/packages/main --initdb chimerautils
-```
+# Явно UEFI-only, если пакет Limine собран по текущему UEFI-only рецепту.
+sudo ./mklive.sh -u -k /srv/ru-linux-keys build-uefi
 
-More advanced base metapackages may require pseudo-filesystems in their hooks.
-If you want to install them, proceed like this:
-
-```
-# mount -t proc none /my/root/proc
-# mount -t sysfs none /my/root/sys
-# mount -t devtmpfs none /my/root/dev
-# mount --bind /tmp /my/root/tmp
-```
-
-Now is a good time to copy your public key in for `apk` so you do not have to pass it.
-
-```
-# mkdir -p /my/root/etc/apk/keys
-# cp /my/cports/etc/keys/*.pub /my/root/etc/apk/keys
-```
-
-Then you can install e.g. `base-full` if you wish.
-
-```
-# apk --root /my/root --repository /my/cports/packages/main add base-full
-```
-
-Once you are done, don't forget to clean up.
-
-```
-# umount /my/root/tmp
-# umount /my/root/dev
-# umount /my/root/sys
-# umount /my/root/proc
-# rm -rf /my/root/run /my/root/var/tmp /my/root/var/cache
-# mkdir -p /my/root/run /my/root/var/tmp /my/root/var/cache
-# chmod 777 /my/root/var/tmp
+# Совместимый профильный wrapper и entry point релиза (по умолчанию minimal).
+sudo ./mklive-image.sh -b minimal -- -k /srv/ru-linux-keys build-wrapper
+sudo ./make-release.sh -k /srv/ru-linux-keys build-release
 ```
 
-That's basically all. You can install whatever else you want, of course.
+Рабочий каталог и ISO должны быть **новыми**. При ошибке рабочий каталог
+сохраняется для диагностики, но частичный ISO не публикуется. Не удаляйте
+каталог вручную, если ОС сообщает, что внутри остались mount points.
 
-## Creating live images with mklive-image.sh and mklive.sh
+`-r` повторяемый; если указан хотя бы один, зеркало по умолчанию **не добавляется**.
+Поддерживаются каталог с `Packages.adb`, каталог с `x86_64/Packages.adb`, путь
+к самому индексу, `file:///...`, HTTPS URL компонента и HTTPS URL `.adb`.
+Плоский индекс получает запись `ndx /absolute/path/Packages.adb`; `apk` не
+добавляет лишний `/x86_64`. HTTPS-компонент получает `v3 URL`, а `apk` читает
+`URL/x86_64/Packages.adb`. Пути/URL с пробелами, переводами строк и apk-макросами
+не принимаются. Локальные компоненты можно передать отдельными `-r`.
 
-The `mklive-image.sh` script is a high level wrapper around `mklive.sh`.
+По умолчанию используется контракт `settings`:
 
-Its basic usage is like this (as root):
-
-```
-# ./mklive-image.sh -b base
-```
-
-It only takes two optional arguments, `-b IMAGE` and `-p EXTRA_PACKAGES`.
-The `IMAGE` is the supported image type (currently `base` for base console-only
-images and `gnome` for graphical GNOME images). The other argument lets you
-install packages in addition to the set provided by `IMAGE`.
-
-You can also pass-through additional arguments to `mklive.sh` by specifying
-them after `--`, e.g. `./mklive-image.sh -b base -- -f myflavor ...`.
-
-It is also possible to use `mklive.sh` raw. You can get the full listing of
-supported arguments like this:
-
-```
-# ./mklive.sh -h
+```text
+set -default ru_linux_mirror=https://repo.ru-linux.ru
+set -default ru_linux_branch=x86-64-v3
+v3 ${ru_linux_mirror}/${ru_linux_branch} base core desktop
 ```
 
-Invoking `mklive.sh` with no arguments will generate a basic ISO for the
-current architecture, using remote repositories. The `base-full` metapackage
-serves as the base package. Note that this is not equivalent to the `base` image
-of `mklive-image.sh`, as that contains some additional packages.
+Строительные источники записываются отдельно в `BUILD_DIR/repositories` и
+передаются через `--repositories-file`: мета-пакет не может подменить их
+посреди установки. В итоговом rootfs остаётся официальная конфигурация зеркала,
+а не путь `/srv/...` сборочной машины. Подписи проверяются по умолчанию;
+`-U` — **явное небезопасное разрешение unsigned dev-пакетов**, не для релиза.
+Ключевой каталог всё равно требуется.
 
-You can specify arguments to do things such as using your own repos with your own
-signing key, additional packages and so on.
+Дополнительные параметры: `-A /path/apk`, `-K VERSION` при нескольких ядрах,
+`-p 'package1 package2'`, `-c 'console=ttyS0,115200'`. Произвольные флаги apk,
+загрузчик или алгоритм сжатия через эти параметры подменить нельзя.
 
-## Creating rootfs tarballs with mkrootfs-platform.sh and mkrootfs.sh
-
-The `mkrootfs-platform.sh` script is a high level wrapper around `mkrootfs.sh`.
-
-Its basic usage is like this (as root):
-
-```
-# ./mkrootfs-platform.sh -P rpi
-```
-
-It only takes two optional arguments, `-P PLATFORM` and `-p EXTRA_PACKAGES`.
-The `PLATFORM` is the supported platform type (represented by `full` which is
-the `mkrootfs.sh` default of using `base-full` and then device-specific platform
-images such as `rpi` and `pbp`).
-
-The `mkrootfs.sh` script takes largely identical arguments to `mklive.sh` (see `-h`)
-but instead of ISO images, it creates root file system tarballs. Running it without
-arguments will create a basic root file system tarball using remote repositories.
-The `base-full` metapackage is the default, but you can override it.
-
-The `mkrootfs.sh` is also capable of creating delta tarballs. The invocation
-only differs in that you pass a base tarball (previously created with the same
-tool) via `-B some-base.tar.gz`. The new tarball will then only contain newly
-added or changed files, creating a tarball that can be extracted over the
-base tarball to get the whole thing.
-
-## Setting up specific devices
-
-The `mkpart.sh` and `unrootfs.sh` scripts allow you to prepare e.g. SD cards
-of various devices from their rootfs tarballs.
-
-For example, if you have an SD card at `/dev/mmcblk0` and want to install
-Chimera for Pinebook Pro on it, you would do something like this:
-
-```
-# mkdir -p rootmnt
-# ./mkpart.sh -j /dev/mmcblk0 pbp rootmnt
+```sh
+# Только подготовка Live rootfs; архив опционален, только tar.zst.
+sudo ./mkrootfs.sh -k /srv/ru-linux-keys -r /srv/packages \
+    -o ru-linux-rootfs.tar.zst build-rootfs
 ```
 
-This will partition the SD card for the device. Generally for a device to
-be supported here, it needs to have a disk layout file, in the `sfdisk`
-directory. You can tweak various parameters via options (see `-h`). You
-can of course also partition and mount the card manually.
+Архив rootfs использует переносимый `tar -cpf` (без расширенных GNU-флагов);
+это не формат бэкапа xattr/capabilities. Для ISO метаданные переносит mksquashfs.
 
-Once that is done, you can perform the installation from the tarball:
+## Профили и загрузка
 
-```
-# ./unrootfs.sh chimera-linux-aarch64-ROOTFS-...-pbp.tar.gz rootmnt /dev/mmcblk0
-```
+* `profiles/minimal.packages`: ядро, dinit/dinit-chimera, chimerautils, dash,
+  apk-tools, util-linux, shadow, kmod, udev, dhcpcd, iwd,
+  ru-linux-base-settings, initramfs-tools и zstd. В rootfs остаются runtime
+  утилиты. Включены DHCP, iwd, `zram-setup` и локальная консоль tty1.
+* `profiles/installer.packages`: расширение minimal для Этапа 6 —
+  cachyos-calamares, Cage, Mesa, turnstile, seatd. dinit запускает
+  `/usr/libexec/ru-linux-installer` → `cage -- calamares` на консоли, без
+  display manager/desktop. Пакетный контракт: службы `turnstiled`, `seatd`,
+  executable `calamares`; работоспособность libseat/VT/DRM/Qt проверяется
+  отдельно на Этапе 6. Это **каркас**, не обещание текущей готовности GUI.
 
-Multiple tarballs can be specified as a single argument, separated by
-semicolons. They are extracted in that order. That means if you are using
-delta tarballs, you should specify the base first and the overlay second,
-like `base-tarball.tar.gz;delta-tarball.tar.gz`.
+В Live-rootfs создаётся собственная bootstrap-база root (сначала locked),
+затем задаётся публичный пароль **root / ru-linux**. Не включайте SSH на таком
+образе без отдельной политики доступа. Пользователи установленной ОС создаются
+установщиком; passwd/shadow хоста не копируются.
 
-This will both install the system onto the card and install U-Boot onto the
-card (as it's given as the last argument). If you omit the last argument,
-no bootloader installation will be done.
+Раскладка ISO:
 
-After that, you can just unmount the directory and eject the card:
-
-```
-# umount -R rootmnt
-# sync
-```
-
-If you want to create an image instead of setting up a physical storage device,
-you can do so thanks to loop devices. First, create storage for the image,
-in this example 8G:
-
-```
-# truncate -s 8G chimera.img
-```
-
-Then attach it with `losetup` and let it show which loop device is used:
-
-```
-# losetup --show -fP chimera.img
+```text
+EFI/BOOT/BOOTX64.EFI
+boot/limine/limine.conf
+boot/limine/limine-uefi-cd.bin
+boot/limine/limine-bios-cd.bin   # только hybrid
+boot/limine/limine-bios.sys      # только hybrid
+boot/vmlinuz-ru-linux
+boot/initramfs
+live/filesystem.squashfs
 ```
 
-That will print for example `/dev/loop0`. Now all you have to do is pass that
-path in place of the device path, e.g. `/dev/loop0` instead of `/dev/mmcblk0`.
+Меню использует `timeout: 2`, `protocol: linux`,
+`kernel_path: boot():/boot/vmlinuz-ru-linux`,
+`module_path: boot():/boot/initramfs` и
+`cmdline: boot=live live-label=RU_LINUX_LIVE quiet loglevel=3 nowatchdog`.
+Это отдельное **Live-меню**, не установленное Native/Fallback-меню settings.
+При initramfs boot локальный ISO9660 носитель находится по метке
+`RU_LINUX_LIVE`, SquashFS монтируется read-only, поверх создаётся tmpfs/OverlayFS.
+Backing mounts находятся в `/run/live`, который initramfs-tools переносит в
+новый корень. USB-носитель должен оставаться подключённым. Persistence/netboot нет.
 
-Once you are done and have unmounted everything, detach it:
+### Защита initramfs от mimalloc
 
+1. `ru-linux-base-settings` установлен, `/etc/ld.so.preload` и
+   `/usr/lib/libmimalloc.so` остаются в настоящем rootfs.
+2. На время `mkinitramfs` preload перемещается **за пределы rootfs**;
+   trap восстанавливает его и при ошибке. Одного `unset LD_PRELOAD` недостаточно.
+3. Собственный newc-разделитель распаковывает early/main архивы без GNU-only
+   `unmkinitramfs`, удаляет `ld.so.preload` и `libmimalloc.so*`, включая ссылки.
+4. Ранний x86 microcode остаётся **несжатым** перед zstd main-архивом — это
+   требование Linux early microcode, а не альтернативный алгоритм сжатия.
+   Main сжимается `zstd -T0 -3`. SquashFS: `-comp zstd -Xcompression-level 3`.
+5. **Конечный** initramfs повторно распаковывается и проверяется. Ошибка,
+   отсутствие `/init` или найденный allocator/preload запрещают создание ISO.
+
+Обе boot.d-активации `zram-device@zram0` (admin/vendor) удаляются; используется
+только `zram-setup` из settings. Глобальный preload не отключается в SquashFS.
+
+## Проверки без root
+
+```sh
+# Нужны только доверенные Limine assets: ISO не создаётся, apk/mount не запускаются.
+./mklive.sh -n -L /usr/share/limine -l /usr/bin/limine build-plan
+python3 tools/check_limine.py build-plan/image minimal
+
+# Только план пакетов/репозиториев: не нужны даже Limine assets.
+./mkrootfs.sh -n -r /srv/packages build-rootfs-plan
+
+# Базовые тесты: dash, shellcheck, Python >= 3.9.
+./tests/run.sh
+
+# Полный sandbox suite: реальные архивы/ISO, реальный парсер Limine и signed APKv3.
+# Дополнительно: cc, openssl, apk-tools 3.x с mkpkg/mkndx, cpio, zstd,
+# mksquashfs, unsquashfs, xorriso. Все три переменные нужны, чтобы не было skip.
+LIMINE_SOURCE=/src/ru-linux/Limine \
+REAL_APK=/usr/bin/apk RUN_IMAGE_TESTS=1 ./tests/run.sh
 ```
-# losetup -d /dev/loop0
-```
 
-And that's about it.
+`-n` создаёт `DRY-RUN.txt` и **текстовые placeholders**, не загрузочный образ.
+Полный suite использует настоящие BSD cpio/zstd/mksquashfs/xorriso и подписанный
+тестовый APKv3-пакет. Только в тестах операции apk/chroot/mount и BIOS installer
+для синтетического ISO заменены test doubles, а payload ядра/загрузчика — fixture.
+Проверяется ISO9660/El Torito (BIOS 0x00 + UEFI 0xEF), извлечённое меню,
+отсутствие mimalloc в initramfs, сохранность preload в rootfs и отказные сценарии.
+Это **не** тест загрузки kernel/dinit/сети в QEMU.
 
-## Creating device images with mkimage.sh
-
-The `mkimage.sh` script simplifies creation of device images so that you do
-not have to manipulate loop devices manually. However, it comes at the cost
-of being far less flexible.
-
-It accepts a prepared device rootfs tarball as its file name, or multiple
-tarballs when using deltas. Optional arguments can be used to set the output
-file name and the image size (by default 2G). It will also automatically
-compress the image with `gzip`.
-
-```
-# ./mkimage.sh chimera-linux-aarch64-ROOTFS-20220906-rpi.tar.gz -- -j
-```
-
-The platform name, architecture and everything else is detected from the
-input filename. Additional arguments passed after `--` will be passed as
-optional arguments to `mkpart.sh`. In the example above, `-j` is passed
-to disable journal for root filesystem.
+Все 12 shell-файлов имеют `#!/bin/sh`; проверяются `dash -n` и
+`shellcheck -s sh`, включая hooks и launcher без расширения `.sh`.
+Используется переносимое подмножество флагов: `cp -R`, `rm -f`, `grep -E/-q`,
+`find -name/-o/-exec/-print`, `tar -cpf/-C`; GNU-only флагов файловых утилит нет.
+`tools/check_shell.py` проверяет синтаксис и политику флагов, но не подменяет
+полный прогон всех утилит на собранной ru-linux.
