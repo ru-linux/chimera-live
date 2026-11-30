@@ -1,12 +1,10 @@
-These are the components of Debian live-boot:
+# ru-linux local Live backend
 
-https://salsa.debian.org/live-team/live-boot
+`hooks/live` installs the storage/USB and SquashFS/OverlayFS modules and tools.
+`scripts/live` implements the initramfs-tools `boot=live` mountroot contract:
+ISO9660 medium by label → read-only SquashFS → writable tmpfs/OverlayFS.
+Backing mounts stay in `/run/live`, moved by initramfs-tools into the real root.
 
-Git commit: 082e7a900a28e27e581d4a527fca79b78be50eec
-
-These scripts have been modified according to the needs
-of the Chimera Linux project. The changes are in general
-not upstreamable, but we will keep this in sync.
-
-The scripts consist of an initramfs-tools module plus
-a bunch of script infrastructure needed for live booting.
+No netboot, network filesystems, persistence, old kernels or desktop-specific
+boot code is included. Initramfs generation and its final archive audit are in
+`../lib/initramfs.sh`. The previous Debian live-boot license is retained.

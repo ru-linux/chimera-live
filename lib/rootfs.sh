@@ -114,6 +114,7 @@ configure_live_root() {
     done
     enable_service zram-setup
     enable_service dhcpcd
+    enable_service iwd
     if [ "$PROFILE" = minimal ]; then
         cp "$SCRIPT_DIR/data/live-console" "$ROOT_DIR/etc/dinit.d/live-console"
         enable_service live-console

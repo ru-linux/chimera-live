@@ -1,59 +1,44 @@
-# Live system filesystem mounting			-*- shell-script -*-
+#!/bin/sh
+# initramfs-tools mountroot backend for local ISO/USB media.
+# License: GPL-3.0-or-later (same as the replaced live-boot backend).
 
-. /bin/live-boot
-
-live_top()
-{
-	if [ "${live_top_used}" != "yes" ]; then
-		[ "$quiet" != "y" ] && log_begin_msg "Running /scripts/live-top"
-		run_scripts /scripts/live-top
-		[ "$quiet" != "y" ] && log_end_msg
-	fi
-	live_top_used=yes
+live_media_device() {
+    blkid -L "$1" 2>/dev/null
 }
 
-live_premount()
-{
-	if [ "${live_premount_used}" != "yes" ]; then
-		[ "$quiet" != "y" ] && log_begin_msg "Running /scripts/live-premount"
-		run_scripts /scripts/live-premount
-		[ "$quiet" != "y" ] && log_end_msg
-	fi
-	live_premount_used=yes
-}
-
-live_bottom()
-{
-	if [ "${live_premount_used}" = "yes" ] || [ "${live_top_used}" = "yes" ]; then
-		[ "$quiet" != "y" ] && log_begin_msg "Running /scripts/live-bottom"
-		run_scripts /scripts/live-bottom
-		[ "$quiet" != "y" ] && log_end_msg
-	fi
-	live_premount_used=no
-	live_top_used=no
-}
-
-
-mountroot()
-{
-	# initramfs-tools entry point for live-boot is mountroot(); function
-	Live
-}
-
-mount_top()
-{
-	# Note, also called directly in case it's overridden.
-	live_top
-}
-
-mount_premount()
-{
-	# Note, also called directly in case it's overridden.
-	live_premount
-}
-
-mount_bottom()
-{
-	# Note, also called directly in case it's overridden.
-	live_bottom
+mountroot() {
+    label=RU_LINUX_LIVE
+    set -f
+    IFS= read -r live_cmdline < /proc/cmdline
+    for parameter in $live_cmdline; do
+        case "$parameter" in live-label=*) label=${parameter#live-label=} ;; esac
+    done
+    modprobe loop
+    modprobe squashfs
+    modprobe overlay
+    modprobe iso9660
+    mkdir -p /run/live/medium /run/live/lower /run/live/overlay "${rootmnt:?}"
+    attempt=0
+    device=
+    while [ "$attempt" -lt 30 ]; do
+        device=$(live_media_device "$label") && [ -b "$device" ] && break
+        attempt=$((attempt + 1))
+        sleep 1
+    done
+    [ -b "$device" ] || { panic "ru-linux: Live medium $label not found"; return 1; }
+    mount -t iso9660 -o ro "$device" /run/live/medium || {
+        panic 'ru-linux: cannot mount Live medium'; return 1;
+    }
+    mount -t squashfs -o ro,loop /run/live/medium/live/filesystem.squashfs /run/live/lower || {
+        panic 'ru-linux: cannot mount squashfs'; return 1;
+    }
+    mount -t tmpfs -o mode=0755 tmpfs /run/live/overlay || {
+        panic 'ru-linux: cannot create writable Live layer'; return 1;
+    }
+    mkdir -p /run/live/overlay/upper /run/live/overlay/work
+    mount -t overlay -o lowerdir=/run/live/lower,upperdir=/run/live/overlay/upper,workdir=/run/live/overlay/work \
+        overlay "$rootmnt" || { panic 'ru-linux: cannot mount Live root'; return 1; }
+    # initramfs-tools moves /run into the real root, preserving backing mounts.
+    mkdir -p "$rootmnt/run"
+    printf 'overlay / overlay defaults 0 0\n' > "$rootmnt/etc/fstab"
 }

@@ -99,8 +99,10 @@ load_packages() {
             PACKAGES="$PACKAGES $package"
         done < "$SCRIPT_DIR/profiles/installer.packages"
     fi
+    case $- in *f*) glob_was_disabled=yes ;; *) glob_was_disabled=no; set -f ;; esac
     for package in $EXTRA_PACKAGES; do
         case "$package" in *[!a-zA-Z0-9+_.-]*) die "invalid package: $package" ;; esac
         PACKAGES="$PACKAGES $package"
     done
+    if [ "$glob_was_disabled" = no ]; then set +f; fi
 }

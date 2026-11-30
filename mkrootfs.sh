@@ -1,7 +1,6 @@
 #!/bin/sh
 # Build the ru-linux Live rootfs; optional zstd tar archive. BSD-2-Clause.
 set -eu
-set -f
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 # shellcheck source=lib.sh
 . "$SCRIPT_DIR/lib.sh"
@@ -23,7 +22,7 @@ ALLOW_UNTRUSTED=no OUT_FILE='' DRY_RUN=no
 while getopts 'P:A:a:r:k:Up:o:nh' opt; do
     case "$opt" in
         P) PROFILE=$OPTARG ;; A) APK_BIN=$OPTARG ;; a) ARCH=$OPTARG ;;
-        r) REPO_LIST="$REPO_LIST
+        r) check_line "$OPTARG"; REPO_LIST="$REPO_LIST
 $OPTARG" ;;
         k) KEY_DIR=$OPTARG ;; U) ALLOW_UNTRUSTED=yes ;;
         p) EXTRA_PACKAGES=$OPTARG ;; o) OUT_FILE=$OPTARG ;; n) DRY_RUN=yes ;;
