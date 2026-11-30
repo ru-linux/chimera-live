@@ -55,5 +55,6 @@ make_iso() {
             -efi-boot-part --efi-boot-image --protective-msdos-label \
             -o "$ISO_TEMP" "$IMAGE_DIR"
     fi
+    chmod 644 "$ISO_TEMP"
     mv "$ISO_TEMP" "$OUT_FILE"
 }

@@ -378,6 +378,7 @@ printf 'bios-install\\n' >> "$CALL_LOG"
         squash = run("unsquashfs", "-s", image / "live/filesystem.squashfs", env=self.env)
         self.assertIn("Compression zstd", squash.stdout)
         iso = self.t / "fixture.iso"
+        self.assertEqual(iso.stat().st_mode & 0o777, 0o644)
         self.assertEqual(iso_boot_platforms(iso), [0x00, 0xEF])
         self.assertIn("bios-install", (self.t / "calls").read_text())
         extraction = self.t / "extracted"
